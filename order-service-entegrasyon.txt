@@ -1,0 +1,65 @@
+// order-service'te Order kaydedildikten sonra bu kodu ekle
+// Mevcut order kayıt metodunun içine — SaveChangesAsync'ten sonra
+
+// appsettings.json'a ekle:
+// "InvoiceServiceUrl": "http://localhost:7000"
+
+// Program.cs'e ekle:
+// builder.Services.AddHttpClient("InvoiceService", client =>
+// {
+//     client.BaseAddress = new Uri(builder.Configuration["InvoiceServiceUrl"]!);
+//     client.Timeout = TimeSpan.FromSeconds(10);
+// });
+
+// Controller veya Service içinde kullanım:
+public class OrderService
+{
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly ILogger<OrderService> _logger;
+
+    public OrderService(IHttpClientFactory httpClientFactory, ILogger<OrderService> logger)
+    {
+        _httpClientFactory = httpClientFactory;
+        _logger = logger;
+    }
+
+    public async Task<int> CreateOrderAsync(/* order parametrelerin */)
+    {
+        // 1. Order'ı DB'ye kaydet
+        // var orderId = await SaveOrderToDb(...);
+
+        // 2. Fatura servisini tetikle (fire-and-forget değil — hata loglanır)
+        await TriggerInvoiceGenerationAsync(orderId);
+
+        return orderId;
+    }
+
+    private async Task TriggerInvoiceGenerationAsync(int orderId)
+    {
+        try
+        {
+            var client = _httpClientFactory.CreateClient("InvoiceService");
+            var response = await client.PostAsJsonAsync(
+                "/api/invoice/generate",
+                new { OrderId = orderId }
+            );
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning(
+                    "Fatura oluşturulamadı — OrderId: {OrderId}, Status: {Status}",
+                    orderId, response.StatusCode
+                );
+            }
+            else
+            {
+                _logger.LogInformation("Fatura tetiklendi — OrderId: {OrderId}", orderId);
+            }
+        }
+        catch (Exception ex)
+        {
+            // Fatura servisi düşse bile order başarısız sayılmaz — sadece loglanır
+            _logger.LogError(ex, "Fatura servisi çağrısında hata — OrderId: {OrderId}", orderId);
+        }
+    }
+}
